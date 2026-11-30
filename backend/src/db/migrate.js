@@ -1,3 +1,4 @@
+import { randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
@@ -9,6 +10,28 @@ import { validatePasswordStrength } from '../services/authService.js';
 import { query } from './pool.js';
 
 const schemaPath = fileURLToPath(new URL('./schema.sql', import.meta.url));
+
+/** Senha provisória aleatória que já atende à política (letras e números). */
+function temporaryPassword() {
+  const letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+  return `${randomBytes(9).toString('base64url')}${letters[randomInt(letters.length)]}${randomInt(10)}`;
+}
+
+/** Mostra a senha provisória só no terminal (fora dos logs estruturados). */
+function showTemporaryPassword(username, password) {
+  process.stderr.write(
+    [
+      '',
+      '================ PRIMEIRO ACESSO DO GESTOR ================',
+      `  Usuário: ${username}`,
+      `  Senha provisória: ${password}`,
+      '  Ela aparece só agora e precisa ser trocada no primeiro login.',
+      '============================================================',
+      '',
+      '',
+    ].join('\n'),
+  );
+}
 
 /** Cria o banco (se preciso), aplica o esquema e cadastra o gestor e os guichês iniciais. */
 export async function migrate({ createDatabase = true } = {}) {
@@ -33,18 +56,21 @@ async function seed() {
   const [{ total }] = await query("SELECT COUNT(*) AS total FROM users WHERE role = 'GESTOR'");
   const at = now();
   if (total === 0) {
-    const { gestorUsername, gestorPassword } = config.seed;
-    const problem = gestorUsername ? validatePasswordStrength(gestorPassword) : 'GESTOR_USERNAME não definido.';
-    if (problem) {
-      throw new Error(`Gestor inicial não criado: defina GESTOR_USERNAME e GESTOR_PASSWORD no .env. ${problem}`);
-    }
-    const hash = await bcrypt.hash(config.seed.gestorPassword, config.auth.bcryptCost);
+    // GESTOR_USERNAME e GESTOR_PASSWORD são opcionais: sem eles, o usuário é "gestor"
+    // e a senha é gerada aleatoriamente (nada fixo no código) e exibida uma única vez.
+    const username = (config.seed.gestorUsername || 'gestor').toLowerCase();
+    const generated = !config.seed.gestorPassword;
+    const password = generated ? temporaryPassword() : config.seed.gestorPassword;
+    const problem = validatePasswordStrength(password);
+    if (problem) throw new Error(`Gestor inicial não criado: GESTOR_PASSWORD inválida. ${problem}`);
+    const hash = await bcrypt.hash(password, config.auth.bcryptCost);
     await query(
       `INSERT INTO users (username, full_name, password_hash, role, status, must_change_password, created_at, updated_at)
        VALUES (?, ?, ?, 'GESTOR', 'ATIVO', 1, ?, ?)`,
-      [config.seed.gestorUsername.toLowerCase(), config.seed.gestorName, hash, at, at],
+      [username, config.seed.gestorName, hash, at, at],
     );
-    logger.warn({ username: config.seed.gestorUsername }, 'Gestor inicial criado — troque a senha no primeiro acesso');
+    logger.warn({ username }, 'Gestor inicial criado — troque a senha no primeiro acesso');
+    if (generated) showTemporaryPassword(username, password);
   }
   const [{ counters }] = await query('SELECT COUNT(*) AS counters FROM counters');
   if (counters === 0) {
