@@ -12,7 +12,7 @@ Este projeto tem como objetivo consolidar os conhecimentos práticos e teóricos
 
 Confira o vídeo de apresentação oficial do nassauTickets:
 
-<video src="https://github.com/user-attachments/assets/fb88a0c3-ef61-4583-864c-b795f17c3a49" controls width="720"></video>
+https://github.com/user-attachments/assets/fb88a0c3-ef61-4583-864c-b795f17c3a49
 
 ## Tecnologias Utilizadas
 
